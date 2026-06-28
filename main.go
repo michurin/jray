@@ -12,8 +12,10 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -232,6 +234,33 @@ func value(source *tokenReader, w *writer, deepLook bool, prefix string) bool {
 					return false
 				}
 			}
+			kv := extractQueryValues(t)
+			if kv != nil {
+				w.msg(prefix, t, "url", "string")
+				kk := make([]string, 0, len(kv))
+				for k := range kv {
+					kk = append(kk, k)
+				}
+				sort.Strings(kk)
+				j := make([]byte, 0) // we have to assemble JSON manually to preserve the order of keys
+				j = append(j, '{')
+				for _, k := range kk {
+					for _, v := range kv[k] {
+						if len(j) > 1 {
+							j = append(j, ',')
+						}
+						q, _ := json.Marshal(k)
+						j = append(j, q...)
+						j = append(j, ':')
+						q, _ = json.Marshal(v)
+						j = append(j, q...)
+					}
+				}
+				j = append(j, '}')
+				d := &tokenReader{dec: newDecoder(bytes.NewReader(j)), body: nil}
+				value(d, w, deepLook, prefix+" ? ")
+				return false
+			}
 		}
 		w.msg(prefix, t, "", "string")
 		return false
@@ -328,6 +357,47 @@ func timeString(t float64) string {
 		fs = ""
 	}
 	return time.Unix(int64(i), int64(f*1_000_000_000)).UTC().Format(time.DateTime) + fs + " UTC"
+}
+
+func extractQueryValues(t string) url.Values {
+	u, err := url.Parse(t) // URLs
+	if err == nil {
+		kv := u.Query()
+		if nontrivialQuery(kv) {
+			return kv
+		}
+	}
+	kv, err := url.ParseQuery(t) // raw query
+	if err == nil {
+		if nontrivialQuery(kv) {
+			return kv
+		}
+	}
+	return nil
+}
+
+func nontrivialQuery(kv url.Values) bool {
+	e := 0 // empty values counter
+	n := 0 // nonempty
+	for k, vv := range kv {
+		if len(k) == 0 {
+			return false // empty key is weird
+		}
+		for _, v := range vv {
+			if len(v) == 0 {
+				e++
+			} else {
+				n++
+			}
+		}
+	}
+	if n >= 3 { // long enough
+		return true
+	}
+	if n > 0 && e == 0 { // not so long, however there is no empty values
+		return true
+	}
+	return false // too simple, we won't dump details
 }
 
 func App(in io.Reader, out io.Writer, outStream fs.File, args []string) int {
