@@ -25,15 +25,6 @@ linters:
           disabled: true
     varnamelen:
       max-distance: 50
-    cyclop:
-      max-complexity: 30 # https://goreportcard.com/ requires 15
-    gocognit:
-      min-complexity: 100
-    funlen:
-      lines: 90
-      statements: 70
-    nestif:
-      min-complexity: 9
     mnd:
       ignored-numbers: ["3", "1000", "1000000000"]
     lll:

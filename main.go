@@ -200,6 +200,61 @@ func object(source *tokenReader, w *writer, deepLook bool, prefix string) bool {
 	}
 }
 
+func stringValue(t string, w *writer, deepLook bool, prefix string) {
+	if deepLook && extendedStringValue(t, w, deepLook, prefix) {
+		return
+	}
+	w.msg(prefix, t, "", "string")
+}
+
+func extendedStringValue(t string, w *writer, deepLook bool, prefix string) bool {
+	if startNested([]byte(t), "|", w, deepLook, prefix) {
+		return true
+	}
+	dst := make([]byte, base64.StdEncoding.DecodedLen(len(t)))
+	n, err := base64.StdEncoding.Decode(dst, []byte(t))
+	if err == nil && startNested(dst[:n], "#", w, deepLook, prefix) {
+		return true
+	}
+	if len(t) == 36 && reUUIDv7.MatchString(t) {
+		if ts, err := strconv.ParseInt(t[0:8]+t[9:13], 16, 64); err == nil {
+			w.msg(prefix, t, timeString(float64(ts)/1000), "string/UUIDv7")
+			return true
+		}
+	}
+	kv := extractQueryValues(t)
+	if kv != nil {
+		w.msg(prefix, t, "url", "string")
+		d := &tokenReader{dec: urlQueryToObject(kv), body: nil}
+		value(d, w, deepLook, prefix+" ? ")
+		return true
+	}
+	return false
+}
+
+func numverValue(t json.Number, w *writer, deepLook bool, prefix string) {
+	if deepLook && extendedNumberValue(t, w, prefix) {
+		return
+	}
+	w.msg(prefix, t.String(), "", "float")
+}
+
+func extendedNumberValue(t json.Number, w *writer, prefix string) bool {
+	fl, err := t.Float64()
+	if err != nil {
+		return false
+	}
+	if fl >= 1_700_000_000 && fl < 2_000_000_000 {
+		w.msg(prefix, t.String(), timeString(fl), "float/timestamp")
+		return true
+	}
+	if fl >= 1_700_000_000_000 && fl < 2_000_000_000_000 {
+		w.msg(prefix, t.String(), timeString(fl/1000), "float/mstimestamp")
+		return true
+	}
+	return false
+}
+
 func value(source *tokenReader, w *writer, deepLook bool, prefix string) bool {
 	tkn, err := source.token()
 	if errors.Is(err, io.EOF) {
@@ -219,66 +274,10 @@ func value(source *tokenReader, w *writer, deepLook bool, prefix string) bool {
 			return array(source, w, deepLook, prefix)
 		}
 	case string:
-		if deepLook {
-			if startNested([]byte(t), "|", w, deepLook, prefix) {
-				return false
-			}
-			dst := make([]byte, base64.StdEncoding.DecodedLen(len(t)))
-			n, err := base64.StdEncoding.Decode(dst, []byte(t))
-			if err == nil && startNested(dst[:n], "#", w, deepLook, prefix) {
-				return false
-			}
-			if len(t) == 36 && reUUIDv7.MatchString(t) {
-				if ts, err := strconv.ParseInt(t[0:8]+t[9:13], 16, 64); err == nil {
-					w.msg(prefix, t, timeString(float64(ts)/1000), "string/UUIDv7")
-					return false
-				}
-			}
-			kv := extractQueryValues(t)
-			if kv != nil {
-				w.msg(prefix, t, "url", "string")
-				kk := make([]string, 0, len(kv))
-				for k := range kv {
-					kk = append(kk, k)
-				}
-				sort.Strings(kk)
-				j := make([]byte, 0) // we have to assemble JSON manually to preserve the order of keys
-				j = append(j, '{')
-				for _, k := range kk {
-					for _, v := range kv[k] {
-						if len(j) > 1 {
-							j = append(j, ',')
-						}
-						q, _ := json.Marshal(k)
-						j = append(j, q...)
-						j = append(j, ':')
-						q, _ = json.Marshal(v)
-						j = append(j, q...)
-					}
-				}
-				j = append(j, '}')
-				d := &tokenReader{dec: newDecoder(bytes.NewReader(j)), body: nil}
-				value(d, w, deepLook, prefix+" ? ")
-				return false
-			}
-		}
-		w.msg(prefix, t, "", "string")
+		stringValue(t, w, deepLook, prefix)
 		return false
 	case json.Number:
-		if deepLook {
-			fl, err := t.Float64()
-			if err == nil {
-				if fl >= 1_700_000_000 && fl < 2_000_000_000 {
-					w.msg(prefix, t.String(), timeString(fl), "float/timestamp")
-					return false
-				}
-				if fl >= 1_700_000_000_000 && fl < 2_000_000_000_000 {
-					w.msg(prefix, t.String(), timeString(fl/1000), "float/mstimestamp")
-					return false
-				}
-			}
-		}
-		w.msg(prefix, t.String(), "", "float")
+		numverValue(t, w, deepLook, prefix)
 		return false
 	case bool:
 		w.msg(prefix, strconv.FormatBool(t), "", "bool")
@@ -374,6 +373,30 @@ func extractQueryValues(t string) url.Values {
 		}
 	}
 	return nil
+}
+
+func urlQueryToObject(kv url.Values) *json.Decoder {
+	kk := make([]string, 0, len(kv))
+	for k := range kv {
+		kk = append(kk, k)
+	}
+	sort.Strings(kk)
+	j := make([]byte, 0) // we have to assemble JSON manually to preserve the order of keys
+	j = append(j, '{')
+	for _, k := range kk {
+		for _, v := range kv[k] {
+			if len(j) > 1 {
+				j = append(j, ',')
+			}
+			q, _ := json.Marshal(k)
+			j = append(j, q...)
+			j = append(j, ':')
+			q, _ = json.Marshal(v)
+			j = append(j, q...)
+		}
+	}
+	j = append(j, '}')
+	return newDecoder(bytes.NewReader(j))
 }
 
 func nontrivialQuery(kv url.Values) bool {

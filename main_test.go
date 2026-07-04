@@ -32,16 +32,7 @@ func (*mockFile) Close() error               { panic("not implemented") }
 
 func TestApp(t *testing.T) {
 	t.Parallel()
-	fs, err := testdata.ReadDir("testdata")
-	noerr(t, err)
-	cases := []string(nil)
-	for _, f := range fs {
-		n := f.Name()
-		if strings.HasSuffix(n, ".json") {
-			cases = append(cases, n[:len(n)-5])
-		}
-	}
-	for _, c := range cases {
+	for _, c := range readCaseList(t) {
 		t.Run(c, func(t *testing.T) {
 			t.Parallel()
 			data, err := os.ReadFile("testdata/" + c + ".json")
@@ -66,6 +57,20 @@ func TestApp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func readCaseList(t *testing.T) []string {
+	t.Helper()
+	fs, err := testdata.ReadDir("testdata")
+	noerr(t, err)
+	cases := []string(nil)
+	for _, f := range fs {
+		n := f.Name()
+		if strings.HasSuffix(n, ".json") {
+			cases = append(cases, n[:len(n)-5])
+		}
+	}
+	return cases
 }
 
 func noerr(t *testing.T, err error) {
