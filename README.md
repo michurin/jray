@@ -14,7 +14,7 @@ This makes the data easy to read, search, and include in bug reports.
 information as possible where conventional tools fail.
 
 It automatically unpack common embedded encodings and formats,
-including timestamps, strings that contain JSON, and Base64-encoded JSON-data.
+including URLs, timestamps, strings that contain JSON, and Base64-encoded JSON-data.
 See examples and details below.
 
 Generated paths are fully compatible with [`jq`](https://jqlang.org/).
@@ -107,6 +107,42 @@ echo '{"A":false,"B":"{\"x\":[1,2],\"y\":true}","C":"just str"}' | jray
 .B | .x[1] = 2 (float)
 .B | .y = true (bool)
 .C = just str (string)
+```
+
+### It supports URLs including nested data
+
+#### Query params parsing
+
+```sh
+echo '{"url": "https://one.x?a=1"}' | jray
+```
+
+```
+.url = https://one.x?a=1 url string
+.url ? .a = 1 string
+```
+
+#### JSON in params
+
+```sh
+echo '{"url": "https://one.x?a=%7B%22ok%22%3A1%7D"}' | jray
+```
+
+```
+.url = https://one.x?a=%7B%22ok%22%3A1%7D url string
+.url ? .a | .ok = 1 float
+```
+
+#### Nested: URLs in URLs
+
+```sh
+echo '{"url": "app://open?url=https%3A%2F%2Fone.x%3Fa%3D%257B%2522ok%2522%253A1%257D"}' | jray
+```
+
+```
+.url = app://open?url=https%3A%2F%2Fone.x%3Fa%3D%257B%2522ok%2522%253A1%257D url string
+.url ? .url = https://one.x?a=%7B%22ok%22%3A1%7D url string
+.url ? .url ? .a | .ok = 1 float
 ```
 
 ### It supports embedded base64 JSONs

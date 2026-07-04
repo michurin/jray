@@ -1,0 +1,6 @@
+{
+  "qs": "a=1&b=eyJBIjoxLCJCIjpbMiwzXX0K&c=%7B%22C%22%3A3%7D",
+  "url_simple": "https://google.com/?q&=1",
+  "url": "https://google.com/?q=one&a=1&b=2",
+  "deep": "app://open?url=http%3A%2F%2Fone.one%2F%3Fgo%3Dtrue"
+}
